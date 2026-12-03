@@ -47,11 +47,13 @@ class ZerogStorageService {
     const data = new MemData(new Uint8Array(bytes));
     const [, treeErr] = await data.merkleTree(); // the SDK needs this before upload
     if (treeErr !== null) throw new Error(`0G merkle tree: ${treeErr}`);
-    // The testnet RPC quotes ~2000 gwei, but the real base fee is a few wei. Nodes check
-    // balance >= gasLimit(36M) * gasPrice, so at the quoted price you'd need ~72 0G just to send.
-    // 2 gwei needs ~0.07 0G and is plenty; override with ZEROG_GAS_PRICE_GWEI if 0G changes.
-    const gasPrice = ethers.parseUnits(process.env.ZEROG_GAS_PRICE_GWEI || '2', 'gwei');
-    const [tx, err] = await this.indexer.upload(data, this.rpcUrl, this.signer, undefined, undefined, { gasPrice });
+    // The testnet RPC quotes ~2000 gwei but the real floor is 100 gwei (a lower priority fee is rejected).
+    // Nodes also check balance >= gasLimit * gasPrice, and with no gasLimit they assume the 36M block cap,
+    // which at 100 gwei would want 3.6 0G. A fixed limit skips that estimate: a photo submit uses ~290k gas,
+    // so this costs ~0.03 0G. Override with ZEROG_GAS_PRICE_GWEI / ZEROG_GAS_LIMIT if 0G changes.
+    const gasPrice = ethers.parseUnits(process.env.ZEROG_GAS_PRICE_GWEI || '100', 'gwei');
+    const gasLimit = BigInt(process.env.ZEROG_GAS_LIMIT || 500000);
+    const [tx, err] = await this.indexer.upload(data, this.rpcUrl, this.signer, undefined, undefined, { gasPrice, gasLimit });
     if (err !== null) throw new Error(`0G upload: ${err}`);
     if (!('rootHash' in tx)) throw new Error('0G upload was fragmented, not expected for a photo');
     return refFromRoot(tx.rootHash);
